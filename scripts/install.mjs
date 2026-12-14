@@ -19,7 +19,8 @@ const EDITS = [
       'import { scm } from "./source-control.js";',
   },
   { start: '        const stats = {};', end: '        if (!this.current(context)) return;\n        this.root = root;',
-    to: '        const files = await scm.files(shown, git);\n' },
+    to: '        const files = await scm.files(shown, git), branch = await scm.branch(git);\n' },
+  { from: 'this.hasHead = hasHead; this.files = files;', to: 'this.hasHead = hasHead; this.files = files; this.branch = branch;' },
   // Staged new files diff with --cached even before the first commit; only untracked ones are read.
   { from: 'if (file.fresh || (!this.hasHead && file.status === "A")) {', to: 'if (file.fresh) {' },
   { from: 'readTextFile(`${root}/${path}`, { on })', to: 'readTextFile(`${root}/${file.file}`, { on })' },
@@ -27,6 +28,9 @@ const EDITS = [
     to: '...scm.diffArgs(file)]' },
   { from: '.max_h(this.files.length * 28 + 12)', to: '.max_h(scm.listHeight(this))' },
   { start: '.children(this.files.map((f) => {', end: '.when(!this.files.length,', to: '.children(scm.list(this, t, cx))' },
+  { from: 'for (const args of [["add", "-A"], ["commit", "-m", message]]) {', to: 'for (const args of scm.commitSteps(this, message)) {' },
+  { from: '.child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2)',
+    to: '.child(div().flex_1()).child(scm.header(this, t, cx)).child(div().text_size(11).text_color(t.ansi2)' },
 ];
 
 const herdr = (...args) => execFileSync('herdr-app', args, { encoding: 'utf8' });

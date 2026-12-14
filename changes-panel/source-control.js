@@ -1,5 +1,6 @@
 // VS Code's Source Control drawn in Herdr's Changes panel. The install edits the panel's main.js to call
-// `scm` for its files, its groups and rows, their diffs and their buttons; rows keep the panel's own look.
+// `scm` for its files, its groups and rows, their diffs and buttons, the commit and the branch; rows keep
+// the panel's own look.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec } from "herdr";
@@ -24,6 +25,30 @@ export const scm = {
   },
 
   diffArgs: steps.diffArgs,
+
+  commitSteps: (view, message) => steps.commitSteps(view.files, message),
+
+  async branch(git) {
+    const out = async (args) => { const r = await git(args); return r.code === 0 ? r.stdout : ""; };
+    const name = await out(["branch", "--show-current"]);
+    const upstream = name.trim() ? await out(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) : "";
+    const counts = upstream.trim() ? await out(["rev-list", "--left-right", "--count", "HEAD...@{u}"]) : "";
+    return steps.branchInfo({ name, upstream, counts, remotes: await out(["remote"]), rebase: await out(["config", "--get", "pull.rebase"]) });
+  },
+
+  // The branch with its Sync (↓behind ↑ahead) or Publish, where VS Code's status bar shows them.
+  header(view, t, _cx) {
+    const b = view.branch;
+    if (!b?.name) return div();
+    const sync = steps.syncSteps(b);
+    const label = view.busy === "Syncing" ? "Syncing…" : b.upstream ? `↓${b.behind} ↑${b.ahead}` : "Publish";
+    return h_flex().gap(6).items_center().text_size(11).text_color(t.dim)
+      .child(div().max_w(140).truncate().child(b.name))
+      .when(sync.length > 0, (e) => e.child(div().id("sync").h(22).px(8).flex().items_center().rounded(6).border_1().border_color(t.border)
+        .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.raised))
+        .on_click((_e, cx) => this.run(view, cx, sync, "Syncing", 120000))
+        .child(label)));
+  },
 
   // The list sizes itself to its rows, titles included, as the panel's own list did.
   listHeight(view) {

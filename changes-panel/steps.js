@@ -45,3 +45,27 @@ export const unstageAllSteps = (hasHead) =>
   [hasHead ? ["restore", "--staged", "--", "."] : ["rm", "-r", "-q", "--cached", "--", "."]];
 // An untracked file has no other version, so discarding deletes it, as VS Code does after its warning.
 export const discardSteps = (row) => [row.fresh ? ["clean", "-f", "-q", "--", row.file] : ["restore", "--", row.file]];
+
+// VS Code commits the staged files; with nothing staged, it stages everything first.
+export const commitSteps = (rows, message) =>
+  rows.some((r) => r.group === "staged") ? [["commit", "-m", message]] : [["add", "-A"], ["commit", "-m", message]];
+
+// The branch from `git branch --show-current` (empty when detached), its upstream, `git rev-list
+// --left-right --count HEAD...@{u}` (ahead, then behind), `git remote`, and `git config pull.rebase`.
+export function branchInfo({ name = "", upstream = "", counts = "", remotes = "", rebase = "" }) {
+  const [ahead = 0, behind = 0] = counts.trim().split(/\s+/).map((n) => Number(n) || 0);
+  const list = remotes.split("\n").map((s) => s.trim()).filter(Boolean);
+  return {
+    name: name.trim() || null, upstream: upstream.trim() || null, ahead, behind,
+    remote: list.includes("origin") ? "origin" : list[0] ?? null, rebase: rebase.trim() || null,
+  };
+}
+
+// Sync pulls, then pushes; a branch with no upstream is published to its remote instead. Git refuses to
+// pull diverged branches without a pull.rebase setting, so with none set the pull merges, as `git pull`
+// once did; --no-edit keeps the merge from waiting on an editor the panel can't show.
+export function syncSteps(branch) {
+  if (!branch?.name) return [];
+  if (branch.upstream) return [["pull", "--no-edit", ...(branch.rebase ? [] : ["--no-rebase"])], ["push"]];
+  return branch.remote ? [["push", "-u", branch.remote, "HEAD"]] : [];
+}
