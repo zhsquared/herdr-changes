@@ -1,7 +1,8 @@
 // VS Code's Source Control drawn in Herdr's Changes panel. The install edits the panel's main.js to call
-// `scm` for its files, its groups and rows, and their diffs; rows keep the panel's own look.
+// `scm` for its files, its groups and rows, their diffs and their buttons; rows keep the panel's own look.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { exec } from "herdr";
 import * as steps from "./steps.js";
 
 const GROUPS = [["staged", "Staged Changes"], ["changes", "Changes"]];
@@ -41,10 +42,14 @@ export const scm = {
     return out;
   },
 
-  title(_view, group, title, count, t, _cx) {
+  title(view, group, title, count, t, _cx) {
     return h_flex().id(`group-${group}`).h(TITLE).flex_none().px(8).gap(6).items_center().text_size(11).text_color(t.muted)
       .child(div().font_semibold().child(title))
-      .child(div().px(5).rounded(4).border_1().border_color(t.border).text_size(10).child(String(count)));
+      .child(div().px(5).rounded(4).border_1().border_color(t.border).text_size(10).child(String(count)))
+      .child(div().flex_1())
+      .child(group === "staged"
+        ? this.button("unstage-all", "−", t, (cx) => this.run(view, cx, steps.unstageAllSteps(view.hasHead), "Unstaging"))
+        : this.button("stage-all", "+", t, (cx) => this.run(view, cx, steps.stageAllSteps(), "Staging")));
   },
 
   row(view, f, t, _cx) {
@@ -57,6 +62,65 @@ export const scm = {
         .child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : ""))
         .child(div().max_w(260).min_w(0).truncate().child(name)))
       .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`)))
-      .when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
+      .when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)))
+      .children(this.actions(view, f, t));
+  },
+
+  actions(view, f, t) {
+    if (f.group === "staged") {
+      return [this.button(`unstage-${f.path}`, "−", t, (cx) => this.run(view, cx, steps.unstageSteps(f, view.hasHead), "Unstaging"))];
+    }
+    const stage = this.button(`stage-${f.path}`, "+", t, (cx) => this.run(view, cx, steps.stageSteps(f), "Staging"));
+    // A conflict is resolved by staging it; restoring it would fail on the unmerged file.
+    if (f.status === "!") return [stage];
+    const asking = view.discarding === f.path;
+    return [this.button(`discard-${f.path}`, asking ? "Discard?" : "↶", t, (cx) => this.discard(view, f, cx), asking ? t.ansi1 : undefined), stage];
+  },
+
+  button(id, label, t, onClick, color) {
+    return div().id(id).h(20).min_w(20).px(4).flex_none().flex().items_center().justify_center().rounded(5).text_size(13)
+      .text_color(color ?? t.muted).cursor_pointer().hover((s) => s.bg(t.raised))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(label);
+  },
+
+  // Herdr's confirm dialog runs app commands, not a mod's own work, so the button asks in place: a second
+  // click within three seconds discards.
+  discard(view, f, cx) {
+    if (view.discarding !== f.path) {
+      view.discarding = f.path;
+      cx.spawn(async (cx) => {
+        await cx.sleep(3000);
+        if (view.discarding === f.path) { view.discarding = null; cx.notify(); }
+      });
+      cx.notify();
+      return;
+    }
+    view.discarding = null;
+    this.run(view, cx, steps.discardSteps(f), "Discarding");
+  },
+
+  // Writes run plain git, since the panel's read flags skip the index lock; the panel refreshes after,
+  // and a failure shows git's own words under the list.
+  run(view, cx, commands, label, timeout = 30000) {
+    if (!view.root || view.busy || !commands.length) return;
+    const root = view.root, on = view.on, context = view.context;
+    view.busy = label; view.note = null;
+    cx.spawn(async (cx) => {
+      try {
+        for (const args of commands) {
+          const r = await exec("git", args, { cwd: root, on, timeout });
+          if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
+        }
+      } catch (e) {
+        if (view.current(context)) view.note = `${label} failed: ${e.message ?? e}`;
+      } finally {
+        view.busy = false;
+        view.refresh(cx, true);
+        cx.notify();
+      }
+    });
+    cx.notify();
   },
 };

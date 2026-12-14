@@ -34,3 +34,14 @@ export function numstat(text) {
 // A row's diff: staged against the last commit, unstaged against the staged version.
 export const diffArgs = (row) =>
   ["diff", ...(row.group === "staged" ? ["--cached"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", row.file];
+
+// The git commands behind the buttons. Before the first commit there is no HEAD for restore to take
+// the staged version from, so unstaging removes the file from the index instead.
+export const stageSteps = (row) => [["add", "--", row.file]];
+export const stageAllSteps = () => [["add", "-A"]];
+export const unstageSteps = (row, hasHead) =>
+  [hasHead ? ["restore", "--staged", "--", row.file] : ["rm", "-q", "--cached", "--", row.file]];
+export const unstageAllSteps = (hasHead) =>
+  [hasHead ? ["restore", "--staged", "--", "."] : ["rm", "-r", "-q", "--cached", "--", "."]];
+// An untracked file has no other version, so discarding deletes it, as VS Code does after its warning.
+export const discardSteps = (row) => [row.fresh ? ["clean", "-f", "-q", "--", row.file] : ["restore", "--", row.file]];
