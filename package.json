@@ -1,0 +1,11 @@
+{
+  "name": "herdr-changes",
+  "private": true,
+  "type": "module",
+  "description": "VS Code's Source Control in the Herdr app's Changes panel",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test",
+    "install-herdr": "node scripts/install.mjs"
+  }
+}
